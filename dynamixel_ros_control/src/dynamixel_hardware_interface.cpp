@@ -348,6 +348,7 @@ DynamixelHardwareInterface::on_configure(const rclcpp_lifecycle::State& previous
 
   phase_timer.reset();
   bool connection_successful = true;
+  std::vector<std::string> unanswered;
   for (auto& [name, joint] : joints_) {
     const Stopwatch joint_timer;
     const CommStats joint_stats_before = driver_.getCommStats();
@@ -355,8 +356,21 @@ DynamixelHardwareInterface::on_configure(const rclcpp_lifecycle::State& previous
       connection_successful = false;
     }
     joint.reset();
+    const CommStats joint_stats = driver_.getCommStats().delta(joint_stats_before);
+    if (joint_stats.pings == joint_stats.ping_failures) {
+      unanswered.push_back(name);
+    }
     DXL_LOG_INFO("[timing] Joint '" << name << "' connect took " << static_cast<int>(joint_timer.elapsedMs()) << " ms ("
-                                    << driver_.getCommStats().delta(joint_stats_before).toString() << ")");
+                                    << joint_stats.toString() << ")");
+  }
+  // A bus on which nothing answers is one fault, most likely the power, not one per servo
+  if (!unanswered.empty() && unanswered.size() == joints_.size()) {
+    DXL_LOG_ERROR("No servo on " << driver_.portName() << " answers (" << joints_.size() << " IDs), is the power off?");
+  } else {
+    for (const auto& name : unanswered) {
+      DXL_LOG_ERROR("Joint '" << name << "' (ID " << joints_.at(name).dynamixel->getIdInt()
+                              << ") does not answer its ping.");
+    }
   }
   if (!connection_successful) {
     DXL_LOG_ERROR("[timing] on_configure FAILED in joint connect phase after "

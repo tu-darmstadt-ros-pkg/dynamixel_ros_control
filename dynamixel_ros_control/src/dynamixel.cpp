@@ -25,15 +25,16 @@ bool Dynamixel::connect()
     int comm_result;
     ping_ok = driver_.ping(id_, model_number_, comm_result);
     if (!ping_ok) {
-      DXL_LOG_WARN("[ID " << getIdInt() << "] Ping attempt " << attempt << "/" << PING_MAX_ATTEMPTS
-                          << " failed: " << driver_.communicationErrorToString(comm_result));
+      DXL_LOG_DEBUG("[ID " << getIdInt() << "] Ping attempt " << attempt << "/" << PING_MAX_ATTEMPTS
+                           << " failed: " << driver_.communicationErrorToString(comm_result));
       if (attempt < PING_MAX_ATTEMPTS) {
         std::this_thread::sleep_for(PING_RETRY_DELAY);
       }
     }
   }
   if (!ping_ok) {
-    DXL_LOG_ERROR("Failed to ping ID " << static_cast<int>(getId()) << " after " << PING_MAX_ATTEMPTS << " attempts");
+    // The caller reports it, as one line for a bus on which nothing answers
+    DXL_LOG_DEBUG("Failed to ping ID " << static_cast<int>(getId()) << " after " << PING_MAX_ATTEMPTS << " attempts");
     return false;
   }
 

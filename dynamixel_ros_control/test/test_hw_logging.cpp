@@ -74,4 +74,44 @@ TEST_F(LoggingTest, AnLedFailureNamesItsComponent)
   EXPECT_EQ(capture.loggerOf("Failed to write LED colors"), "dynamixel_ros_control.athena_flipper_interface");
 }
 
+class PowerCutLoggingTest : public LoggingTest
+{
+protected:
+  void TearDown() override
+  {
+    MockDynamixelManager::instance().setGlobalCommunicationError(false);
+    LoggingTest::TearDown();
+  }
+
+  void initFlippers()
+  {
+    initComponent("athena_flipper_interface");
+    ASSERT_EQ(hardware_->init(params_), hardware_interface::CallbackReturn::SUCCESS);
+    std::ignore = hardware_->on_export_state_interfaces();
+    std::ignore = hardware_->on_export_command_interfaces();
+  }
+};
+
+// A start with the power off is one fault, so it must not log one per servo and ping attempt
+TEST_F(PowerCutLoggingTest, AStartWithThePowerOffIsOneLine)
+{
+  initFlippers();
+  MockDynamixelManager::instance().setGlobalCommunicationError(true);
+  const ProblemCapture capture;
+  EXPECT_EQ(hardware_->on_configure(rclcpp_lifecycle::State()), hardware_interface::CallbackReturn::FAILURE);
+  EXPECT_FALSE(capture.loggerOf("is the power off?").empty()) << "the silent bus was not reported";
+  EXPECT_EQ(capture.count(), 2u) << "expected the silent bus and the failed configure, nothing per servo";
+}
+
+TEST_F(PowerCutLoggingTest, OneSilentServoOnAnAnsweringBusIsReportedByName)
+{
+  initFlippers();
+  MockDynamixelManager::instance().getMotor(FLIPPER_FL_ID)->setCommunicationFault(CommunicationFault::DISCONNECTED);
+  const ProblemCapture capture;
+  EXPECT_EQ(hardware_->on_configure(rclcpp_lifecycle::State()), hardware_interface::CallbackReturn::FAILURE);
+  EXPECT_FALSE(capture.loggerOf("'flipper_fl_joint' (ID " + std::to_string(FLIPPER_FL_ID) + ") does not answer").empty())
+      << "the one silent servo was not named";
+  EXPECT_TRUE(capture.loggerOf("is the power off?").empty()) << "one silent servo was taken for a silent bus";
+}
+
 }  // namespace dynamixel_ros_control::test
