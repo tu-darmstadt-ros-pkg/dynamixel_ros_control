@@ -13,9 +13,10 @@ namespace dynamixel_ros_control {
 /**
  * @brief Drives the motor status LEDs.
  *
- * Color scheme, evaluated per joint: pink = unconfigured/inactive, green = active + torque verified
- * off (safe to touch), blue = active + torque verified on, yellow = active + torque unverifiable
- * (assume live), red = hardware error.
+ * Color scheme, evaluated per joint: white = unconfigured/inactive, green = active + torque verified
+ * off (safe to touch), blue = active + torque verified on + commanded by a controller, magenta = active +
+ * torque verified on + no controller (holding, as after an e-stop), yellow = active + torque
+ * unverifiable (assume live), red = hardware error.
  */
 class LedManager
 {

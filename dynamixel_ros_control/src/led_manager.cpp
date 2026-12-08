@@ -26,11 +26,12 @@ void apply(Joint& joint, const LedManager::Color& color)
   joint.led_state.blue = toByte(color.blue);
 }
 
-constexpr LedManager::Color COLOR_PINK{255, 175, 193};  // unconfigured / inactive
-constexpr LedManager::Color COLOR_GREEN{0, 255, 0};     // active, torque verified off (safe to touch)
-constexpr LedManager::Color COLOR_BLUE{0, 0, 255};      // active, torque verified on
-constexpr LedManager::Color COLOR_YELLOW{255, 255, 0};  // active, torque UNVERIFIABLE, assume live
-constexpr LedManager::Color COLOR_RED{255, 0, 0};       // hardware error
+constexpr LedManager::Color COLOR_WHITE{255, 255, 255};  // unconfigured / inactive
+constexpr LedManager::Color COLOR_GREEN{0, 255, 0};      // active, torque verified off (safe to touch)
+constexpr LedManager::Color COLOR_BLUE{0, 0, 255};       // active, torque verified on, commanded
+constexpr LedManager::Color COLOR_MAGENTA{255, 0, 255};  // active, torque verified on, no controller (e-stop)
+constexpr LedManager::Color COLOR_YELLOW{255, 255, 0};   // active, torque UNVERIFIABLE, assume live
+constexpr LedManager::Color COLOR_RED{255, 0, 0};        // hardware error
 }  // namespace
 
 void LedManager::init(std::unordered_map<std::string, Joint>* joints, SyncWriteManager* led_write_manager,
@@ -46,7 +47,7 @@ void LedManager::update(const bool active, const std::vector<std::string>& joint
   // Unconfigured and inactive share a colour: what they have in common is that nothing is
   // commanding the joint, which is the only distinction the LEDs can carry at a glance.
   if (!active) {
-    setAll(COLOR_PINK);
+    setAll(COLOR_WHITE);
   } else {
     // Per joint, because torque is per joint: after a partial torque-off the arm really is green
     // in one place and blue in another, and a single colour for the whole bus had to lie about one
@@ -58,7 +59,8 @@ void LedManager::update(const bool active, const std::vector<std::string>& joint
           setJoint(name, COLOR_GREEN);
           break;
         case TorqueState::On:
-          setJoint(name, COLOR_BLUE);
+          // An e-stop of the controller manager stops the controllers, which leaves the joint holding
+          setJoint(name, joint.getActiveCommandInterfaces().empty() ? COLOR_MAGENTA : COLOR_BLUE);
           break;
         case TorqueState::Unknown:
           setJoint(name, COLOR_YELLOW);

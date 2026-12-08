@@ -9,27 +9,39 @@ namespace dynamixel_ros_control::test {
 // LED Color Tests
 // ============================================================================
 
-TEST_F(HardwareInterfaceTest, LED_BlueWhenActiveAndTorqueOn)
+TEST_F(HardwareInterfaceTest, LED_MagentaWhenActiveAndTorqueOnWithoutController)
 {
-  // Hardware interface is active with torque on by default (torque_on_startup: true)
-  // LED should be blue
+  // Hardware interface is active with torque on by default (torque_on_startup: true), and nothing commands the arm
   std::this_thread::sleep_for(500ms);  // Allow time for LED update
 
-  // Check arm motors (hardware interface athena_arm_interface)
   for (uint8_t id : ARM_MOTOR_IDS) {
-    verifyLEDColor(id, COLOR_BLUE_R, COLOR_BLUE_G, COLOR_BLUE_B);
+    verifyLEDColor(id, COLOR_MAGENTA_R, COLOR_MAGENTA_G, COLOR_MAGENTA_B);
   }
 }
 
-TEST_F(HardwareInterfaceTest, LED_PinkWhenHardwareInterfaceInactive)
+// An e-stop of the controller manager stops the controllers, and the LEDs must show the joints only held
+TEST_F(HardwareInterfaceTest, LED_BlueWhileAControllerCommandsAndMagentaOnceItStops)
 {
-  // Test that LED is pink when hardware interface is deactivated (inactive state)
-  // Pink indicates the hardware interface is not active (safe but not operational)
-
-  // 1. Verify initial state. The LED should be blue (active, torque on)
-  std::this_thread::sleep_for(300ms);
+  ASSERT_TRUE(loadAndActivateController("arm_position_controller"));
   for (uint8_t id : ARM_MOTOR_IDS) {
     verifyLEDColor(id, COLOR_BLUE_R, COLOR_BLUE_G, COLOR_BLUE_B);
+  }
+
+  ASSERT_TRUE(switch_controllers({}, {"arm_position_controller"}));
+  for (uint8_t id : ARM_MOTOR_IDS) {
+    verifyLEDColor(id, COLOR_MAGENTA_R, COLOR_MAGENTA_G, COLOR_MAGENTA_B);
+  }
+}
+
+TEST_F(HardwareInterfaceTest, LED_WhiteWhenHardwareInterfaceInactive)
+{
+  // Test that LED is white when hardware interface is deactivated (inactive state)
+  // White indicates the hardware interface is not active (safe but not operational)
+
+  // 1. Verify initial state. The LED should be magenta (active, torque on, no controller)
+  std::this_thread::sleep_for(300ms);
+  for (uint8_t id : ARM_MOTOR_IDS) {
+    verifyLEDColor(id, COLOR_MAGENTA_R, COLOR_MAGENTA_G, COLOR_MAGENTA_B);
   }
 
   // 2. Deactivate the hardware interface
@@ -40,15 +52,15 @@ TEST_F(HardwareInterfaceTest, LED_PinkWhenHardwareInterfaceInactive)
   // 3. Wait for LED update
   std::this_thread::sleep_for(500ms);
 
-  // 4. Verify LED is pink (inactive state)
+  // 4. Verify LED is white (inactive state)
   for (uint8_t id : ARM_MOTOR_IDS) {
-    verifyLEDColor(id, COLOR_PINK_R, COLOR_PINK_G, COLOR_PINK_B);
+    verifyLEDColor(id, COLOR_WHITE_R, COLOR_WHITE_G, COLOR_WHITE_B);
   }
 }
 
-TEST_F(HardwareInterfaceTest, LED_BlueAfterReactivation)
+TEST_F(HardwareInterfaceTest, LED_MagentaAfterReactivation)
 {
-  // Test that LED returns to blue after hardware interface is reactivated
+  // Test that LED leaves white after hardware interface is reactivated
 
   // 1. Deactivate the hardware interface
   ASSERT_TRUE(
@@ -57,8 +69,8 @@ TEST_F(HardwareInterfaceTest, LED_BlueAfterReactivation)
 
   std::this_thread::sleep_for(300ms);
 
-  // Verify LED is pink
-  verifyLEDColor(ARM_JOINT_1_ID, COLOR_PINK_R, COLOR_PINK_G, COLOR_PINK_B);
+  // Verify LED is white
+  verifyLEDColor(ARM_JOINT_1_ID, COLOR_WHITE_R, COLOR_WHITE_G, COLOR_WHITE_B);
 
   // 2. Reactivate the hardware interface
   EXPECT_TRUE(
@@ -67,9 +79,9 @@ TEST_F(HardwareInterfaceTest, LED_BlueAfterReactivation)
 
   std::this_thread::sleep_for(500ms);
 
-  // 3. Verify LED is blue (active state with torque on, torque_on_startup: true)
+  // 3. Verify LED is magenta (active state with torque on, torque_on_startup: true, no controller)
   for (uint8_t id : ARM_MOTOR_IDS) {
-    verifyLEDColor(id, COLOR_BLUE_R, COLOR_BLUE_G, COLOR_BLUE_B);
+    verifyLEDColor(id, COLOR_MAGENTA_R, COLOR_MAGENTA_G, COLOR_MAGENTA_B);
   }
 }
 

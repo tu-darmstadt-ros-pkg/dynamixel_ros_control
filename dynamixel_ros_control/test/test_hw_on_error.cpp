@@ -48,17 +48,17 @@ TEST_F(OnErrorTest, OnErrorOnAHealthyBusLeavesTheActiveColours)
   startComponent("athena_arm_interface");
   auto motor = MockDynamixelManager::instance().getMotor(ARM_JOINT_1_ID);
   ASSERT_NE(motor, nullptr);
-  ASSERT_EQ(motor->getLedBlue(), COLOR_BLUE_B) << "test premise: an active torqued joint is blue";
-  ASSERT_EQ(motor->getLedRed(), COLOR_BLUE_R) << "test premise: an active torqued joint is blue";
+  ASSERT_EQ(motor->getLedBlue(), COLOR_MAGENTA_B) << "test premise: an active torqued joint is magenta";
+  ASSERT_EQ(motor->getLedRed(), COLOR_MAGENTA_R) << "test premise: an active torqued joint is magenta";
 
   EXPECT_EQ(hardware_->on_error(rclcpp_lifecycle::State()), hardware_interface::CallbackReturn::SUCCESS);
   for (const uint8_t id : ARM_MOTOR_IDS) {
     const auto arm_motor = MockDynamixelManager::instance().getMotor(id);
-    EXPECT_EQ(arm_motor->getLedRed(), COLOR_PINK_R)
+    EXPECT_EQ(arm_motor->getLedRed(), COLOR_WHITE_R)
         << "motor " << static_cast<int>(id) << " still shows an active colour";
-    EXPECT_EQ(arm_motor->getLedGreen(), COLOR_PINK_G)
+    EXPECT_EQ(arm_motor->getLedGreen(), COLOR_WHITE_G)
         << "motor " << static_cast<int>(id) << " still shows an active colour";
-    EXPECT_EQ(arm_motor->getLedBlue(), COLOR_PINK_B)
+    EXPECT_EQ(arm_motor->getLedBlue(), COLOR_WHITE_B)
         << "motor " << static_cast<int>(id) << " still shows an active colour";
   }
 }

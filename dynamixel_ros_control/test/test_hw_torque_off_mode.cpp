@@ -209,7 +209,7 @@ TEST_F(TorqueOffModeTest, TheLedsShowTheTorqueOffMode)
   const auto colour = [this] {
     return std::array<uint8_t, 3>{motor_->getLedRed(), motor_->getLedGreen(), motor_->getLedBlue()};
   };
-  ASSERT_EQ(colour(), (std::array<uint8_t, 3>{COLOR_BLUE_R, COLOR_BLUE_G, COLOR_BLUE_B}));
+  ASSERT_EQ(colour(), (std::array<uint8_t, 3>{COLOR_MAGENTA_R, COLOR_MAGENTA_G, COLOR_MAGENTA_B}));
   ASSERT_EQ(hardware_->perform_command_mode_switch({"arm_joint_1/torque_off"}, {}), hardware_interface::return_type::OK);
   EXPECT_EQ(colour(), (std::array<uint8_t, 3>{COLOR_GREEN_R, COLOR_GREEN_G, COLOR_GREEN_B}));
   ASSERT_EQ(hardware_->perform_command_mode_switch({"arm_joint_1/position"}, {"arm_joint_1/torque_off"}),
