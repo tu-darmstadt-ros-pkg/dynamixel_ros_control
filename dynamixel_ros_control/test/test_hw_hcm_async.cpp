@@ -375,6 +375,12 @@ protected:
     return response->ok;
   }
 
+  /// The latched e-stop release can reach hcm after SetUp, and hcm rejects a start until it has
+  bool startController(const std::string& controller)
+  {
+    return waitFor([&] { return switchControllers({controller}, {}); }, scaled(5s));
+  }
+
   bool setHardwareState(const std::string& name, const uint8_t id, const std::string& label)
   {
     auto request = std::make_shared<SetHardwareComponentState::Request>();
@@ -438,7 +444,7 @@ protected:
   void turnArm()
   {
     if (controllerState("arm_velocity_controller") != "active") {
-      ASSERT_TRUE(switchControllers({"arm_velocity_controller"}, {}));
+      ASSERT_TRUE(startController("arm_velocity_controller"));
     }
     // The subscription may match after the first message
     ASSERT_TRUE(waitFor(
@@ -671,7 +677,7 @@ TEST_F(HcmAsyncTest, TheArmCapIsClampedAndItsReleaseDuringAHeldWriteRestoresTheL
   const auto goal_current = [&arm_joint_2] {
     return static_cast<int16_t>(arm_joint_2->read2Byte(arm_joint_2->getAddress("goal_current")));
   };
-  ASSERT_TRUE(switchControllers({"arm_cap_controller"}, {}));
+  ASSERT_TRUE(startController("arm_cap_controller"));
   for (const auto& [cap, ticks] : std::vector<std::pair<double, int16_t>>{{1.5, 1500}, {9.0, 5000}, {1.5, 1500}}) {
     EXPECT_TRUE(waitFor(
         [&] {
