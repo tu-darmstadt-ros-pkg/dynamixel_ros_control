@@ -396,8 +396,9 @@ The onboard LED reflects the current state of the hardware interface:
 
 | Color | Meaning |
 |-------|---------|
-| 🟣 **Pink** | Hardware interface is **inactive** or **unconfigured** |
-| 🔵 **Blue** | Hardware interface is **active**, motors are **torqued on** (normal operation) |
+| ⚪ **White** | Hardware interface is **inactive** or **unconfigured** |
+| 🔵 **Blue** | Hardware interface is **active**, motors are **torqued on** and a controller commands them (normal operation) |
+| 🟣 **Magenta** | Hardware interface is **active**, motors are **torqued on** and hold their position because no controller commands them, as after an e-stop of `hector_controller_manager` |
 | 🟢 **Green** | Hardware interface is **active**, motors are **torqued off** (safe for manual movement) |
 | 🟡 **Yellow** | Hardware interface is **active**, the motor's torque could not be read back. Treat it as **torqued on** |
 | 🔴 **Red** | **Hardware error** detected on this specific motor |

@@ -12,12 +12,12 @@ namespace dynamixel_ros_control::test {
 
 TEST_F(HardwareInterfaceTest, HardwareError_LEDTurnsRedOnError)
 {
-  // on_error leaves the component unconfigured: the faulted motor red, the others pink
+  // on_error leaves the component unconfigured: the faulted motor red, the others white
 
-  // 1. Verify initial LED state (blue, active with torque on)
+  // 1. Verify initial LED state (magenta, active with torque on and no controller)
   std::this_thread::sleep_for(500ms);
   for (uint8_t id : ARM_MOTOR_IDS) {
-    verifyLEDColor(id, COLOR_BLUE_R, COLOR_BLUE_G, COLOR_BLUE_B);
+    verifyLEDColor(id, COLOR_MAGENTA_R, COLOR_MAGENTA_G, COLOR_MAGENTA_B);
   }
 
   // 2. Inject hardware error on one motor
@@ -33,7 +33,7 @@ TEST_F(HardwareInterfaceTest, HardwareError_LEDTurnsRedOnError)
 
   // 5. Other motors show the unconfigured component
   for (uint8_t id = ARM_JOINT_2_ID; id <= ARM_JOINT_7_ID; ++id) {
-    verifyLEDColor(id, COLOR_PINK_R, COLOR_PINK_G, COLOR_PINK_B);
+    verifyLEDColor(id, COLOR_WHITE_R, COLOR_WHITE_G, COLOR_WHITE_B);
   }
 
   // Cleanup by clearing the error
@@ -93,7 +93,7 @@ TEST_F(HardwareInterfaceTest, HardwareError_RebootServiceClearsError)
   //
   // NOTE: After hardware error, the HW interface is deactivated by controller_manager.
   // The reboot service still works but the HW interface remains in inactive state.
-  // LEDs will be pink (inactive) after reboot.
+  // LEDs will be white (inactive) after reboot.
 
   // 1. Inject hardware error
   auto motor1 = dynamixel_ros_control::MockDynamixelManager::instance().getMotor(ARM_JOINT_1_ID);
@@ -120,9 +120,9 @@ TEST_F(HardwareInterfaceTest, HardwareError_RebootServiceClearsError)
   auto motor = dynamixel_ros_control::MockDynamixelManager::instance().getMotor(ARM_JOINT_1_ID);
   EXPECT_EQ(motor->getHardwareError(), 0) << "Hardware error should be cleared after reboot";
 
-  // LED will be pink because HW interface was deactivated by controller_manager
+  // LED will be white because HW interface was deactivated by controller_manager
   // after the initial hardware error was detected
-  verifyLEDColor(ARM_JOINT_1_ID, COLOR_PINK_R, COLOR_PINK_G, COLOR_PINK_B);
+  verifyLEDColor(ARM_JOINT_1_ID, COLOR_WHITE_R, COLOR_WHITE_G, COLOR_WHITE_B);
 }
 
 // A hardware error leaves the component UNCONFIGURED, where neither read() nor write() runs. The
@@ -208,11 +208,11 @@ TEST_F(HardwareInterfaceTest, HardwareError_MultipleMotorsWithErrors)
   verifyLEDColor(ARM_JOINT_3_ID, COLOR_RED_R, COLOR_RED_G, COLOR_RED_B);
   verifyLEDColor(ARM_JOINT_5_ID, COLOR_RED_R, COLOR_RED_G, COLOR_RED_B);
 
-  // 4. Motors without errors are pink
-  verifyLEDColor(ARM_JOINT_2_ID, COLOR_PINK_R, COLOR_PINK_G, COLOR_PINK_B);
-  verifyLEDColor(ARM_JOINT_4_ID, COLOR_PINK_R, COLOR_PINK_G, COLOR_PINK_B);
-  verifyLEDColor(ARM_JOINT_6_ID, COLOR_PINK_R, COLOR_PINK_G, COLOR_PINK_B);
-  verifyLEDColor(ARM_JOINT_7_ID, COLOR_PINK_R, COLOR_PINK_G, COLOR_PINK_B);
+  // 4. Motors without errors are white
+  verifyLEDColor(ARM_JOINT_2_ID, COLOR_WHITE_R, COLOR_WHITE_G, COLOR_WHITE_B);
+  verifyLEDColor(ARM_JOINT_4_ID, COLOR_WHITE_R, COLOR_WHITE_G, COLOR_WHITE_B);
+  verifyLEDColor(ARM_JOINT_6_ID, COLOR_WHITE_R, COLOR_WHITE_G, COLOR_WHITE_B);
+  verifyLEDColor(ARM_JOINT_7_ID, COLOR_WHITE_R, COLOR_WHITE_G, COLOR_WHITE_B);
 
   // Cleanup
   motor1->clearHardwareError();

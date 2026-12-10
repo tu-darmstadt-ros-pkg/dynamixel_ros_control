@@ -272,9 +272,9 @@ TEST_F(HardwareInterfaceTest, RebootService_ResetsMotors)
     ASSERT_NE(motor, nullptr) << "Motor " << (int) id << " should still exist after reboot";
   }
 
-  // 5. Verify LED is correct (pink, the component is unconfigured)
+  // 5. Verify LED is correct (white, the component is unconfigured)
   for (uint8_t id = ARM_JOINT_1_ID; id <= ARM_JOINT_7_ID; ++id) {
-    verifyLEDColor(id, COLOR_PINK_R, COLOR_PINK_G, COLOR_PINK_B);
+    verifyLEDColor(id, COLOR_WHITE_R, COLOR_WHITE_G, COLOR_WHITE_B);
   }
 }
 
@@ -338,7 +338,7 @@ TEST_F(HardwareInterfaceTest, RebootService_RestoresTorqueOnAndBlueLED)
   //
   // NOTE: When a hardware error is detected, read() returns ERROR which causes
   // the controller_manager to deactivate the HW interface. After reboot,
-  // the HW interface remains in inactive state, so LEDs will be pink.
+  // the HW interface remains in inactive state, so LEDs will be white.
 
   // 1. Setup: torque is ON by default (torque_on_startup: true)
   auto reboot_client = tester_node_->create_test_client<std_srvs::srv::Trigger>("/athena_arm_interface_node/reboot");
@@ -379,13 +379,13 @@ TEST_F(HardwareInterfaceTest, RebootService_RestoresTorqueOnAndBlueLED)
     EXPECT_EQ(motor->read1Byte(torque_addr), 1) << "Motor " << (int) id << " torque should be restored to ON";
   }
 
-  // 7. LED will be pink because HW interface was deactivated after hardware error
+  // 7. LED will be white because HW interface was deactivated after hardware error
   // (controller_manager deactivates HW when read() returns ERROR)
   for (uint8_t id = ARM_JOINT_1_ID; id <= ARM_JOINT_7_ID; ++id) {
     auto motor = dynamixel_ros_control::MockDynamixelManager::instance().getMotor(id);
-    EXPECT_EQ(motor->getLedRed(), COLOR_PINK_R) << "Motor " << (int) id << " LED should be pink (R) - HW inactive";
-    EXPECT_EQ(motor->getLedGreen(), COLOR_PINK_G) << "Motor " << (int) id << " LED should be pink (G) - HW inactive";
-    EXPECT_EQ(motor->getLedBlue(), COLOR_PINK_B) << "Motor " << (int) id << " LED should be pink (B) - HW inactive";
+    EXPECT_EQ(motor->getLedRed(), COLOR_WHITE_R) << "Motor " << (int) id << " LED should be white (R) - HW inactive";
+    EXPECT_EQ(motor->getLedGreen(), COLOR_WHITE_G) << "Motor " << (int) id << " LED should be white (G) - HW inactive";
+    EXPECT_EQ(motor->getLedBlue(), COLOR_WHITE_B) << "Motor " << (int) id << " LED should be white (B) - HW inactive";
   }
 }
 
@@ -395,7 +395,7 @@ TEST_F(HardwareInterfaceTest, RebootService_RestoresTorqueOffAndGreenLED)
   //
   // NOTE: When a hardware error is detected, read() returns ERROR which causes
   // the controller_manager to deactivate the HW interface. After reboot,
-  // the HW interface remains in inactive state, so LEDs will be pink.
+  // the HW interface remains in inactive state, so LEDs will be white.
 
   // 1. Setup clients
   auto reboot_client = tester_node_->create_test_client<std_srvs::srv::Trigger>("/athena_arm_interface_node/reboot");
@@ -440,13 +440,13 @@ TEST_F(HardwareInterfaceTest, RebootService_RestoresTorqueOffAndGreenLED)
     EXPECT_EQ(motor->read1Byte(torque_addr), 0) << "Motor " << (int) id << " torque should remain OFF after reboot";
   }
 
-  // 7. LED will be pink because HW interface was deactivated after hardware error
+  // 7. LED will be white because HW interface was deactivated after hardware error
   // (controller_manager deactivates HW when read() returns ERROR)
   for (uint8_t id = ARM_JOINT_1_ID; id <= ARM_JOINT_7_ID; ++id) {
     auto motor = dynamixel_ros_control::MockDynamixelManager::instance().getMotor(id);
-    EXPECT_EQ(motor->getLedRed(), COLOR_PINK_R) << "Motor " << (int) id << " LED should be pink (R) - HW inactive";
-    EXPECT_EQ(motor->getLedGreen(), COLOR_PINK_G) << "Motor " << (int) id << " LED should be pink (G) - HW inactive";
-    EXPECT_EQ(motor->getLedBlue(), COLOR_PINK_B) << "Motor " << (int) id << " LED should be pink (B) - HW inactive";
+    EXPECT_EQ(motor->getLedRed(), COLOR_WHITE_R) << "Motor " << (int) id << " LED should be white (R) - HW inactive";
+    EXPECT_EQ(motor->getLedGreen(), COLOR_WHITE_G) << "Motor " << (int) id << " LED should be white (G) - HW inactive";
+    EXPECT_EQ(motor->getLedBlue(), COLOR_WHITE_B) << "Motor " << (int) id << " LED should be white (B) - HW inactive";
   }
 }
 
@@ -483,9 +483,9 @@ TEST_F(HardwareInterfaceTest, RebootService_NoRebootWhenNoErrors)
     EXPECT_EQ(motor->getRebootCount(), 0) << "Motor " << (int) id << " should NOT have been rebooted (no error)";
   }
 
-  // 5. Verify LED is still correct (pink, the component is unconfigured)
+  // 5. Verify LED is still correct (white, the component is unconfigured)
   for (uint8_t id = ARM_JOINT_1_ID; id <= ARM_JOINT_7_ID; ++id) {
-    verifyLEDColor(id, COLOR_PINK_R, COLOR_PINK_G, COLOR_PINK_B);
+    verifyLEDColor(id, COLOR_WHITE_R, COLOR_WHITE_G, COLOR_WHITE_B);
   }
 }
 

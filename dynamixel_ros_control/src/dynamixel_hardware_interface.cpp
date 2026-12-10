@@ -733,6 +733,7 @@ DynamixelHardwareInterface::perform_command_mode_switch(const std::vector<std::s
     if (lifecycle_phase_ == LifecyclePhase::Active && !bus_watchdog_.arm()) {
       DXL_LOG_ERROR("Could not re-arm the bus watchdog after a failed control mode switch.");
     }
+    updateLeds();
     return hardware_interface::return_type::ERROR;
   };
 
@@ -834,6 +835,8 @@ DynamixelHardwareInterface::perform_command_mode_switch(const std::vector<std::s
     return hardware_interface::return_type::ERROR;
   }
   mode_switch_failed_ = false;
+  // The claims set the colour of a torqued joint, and a switch on one changes no torque
+  updateLeds();
   DXL_LOG_INFO("[timing] perform_command_mode_switch took " << static_cast<int>(mode_switch_timer.elapsedMs()) << " ms");
   return hardware_interface::return_type::OK;
 }
