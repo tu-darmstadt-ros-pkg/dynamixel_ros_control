@@ -8,10 +8,12 @@ A [ros2_control](https://control.ros.org) hardware interface for
 ## Features
 
 * Control tables for the X (XM, XMExt), MX 2.0, P (PH, PM), PRO (H42, H54, L54, M42, M54) and RH
-  series, mixed models on one bus
+  series
+* Support for mixed models on one bus
 * Every readable register as a state interface, in SI units
 * Command interfaces `position`, `velocity`, the caps `max_current` and `max_velocity`, and
-  `torque_off`. The control mode follows the interfaces the controllers claim
+  `torque_off`
+* The Dynamixel operating mode is set automatically from the claimed command interfaces
 * Sync read and write over indirect addresses
 * Bus watchdog, hardware error handling and a reboot service
 * Status LEDs and diagnostics topics
@@ -162,9 +164,12 @@ registers.
 
 ## Safety
 
+When all controllers of a joint are deactivated, the joint keeps its torque and holds its last
+position. The LEDs show this state in magenta. The interface has no e-stop input, so an e-stop has
+to stop the controllers or command a safe state through them.
 [hector_controller_manager](https://github.com/tu-darmstadt-ros-pkg/hector_controller_manager)
-stops the controllers on a software e-stop and starts them again on release. With the upstream
-controller manager, implement the e-stop in the controllers.
+deactivates the controllers on a software e-stop and activates them again on release. With the
+upstream controller manager, implement the e-stop in the controllers.
 
 ### Bus watchdog
 
