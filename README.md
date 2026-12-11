@@ -144,8 +144,7 @@ The main interface a controller claims, `position` or `velocity`, selects the op
 joint. The caps `max_current` (Goal Current, A) and `max_velocity` (Profile Velocity, rad/s) limit
 it beside a main interface. A joint with a `torque_off` command interface is limp while a controller
 claims it, and gets torque back when another of its command interfaces starts. Current mode is not
-supported yet, a `current` or `effort` claim is refused. The rules for mixing claims are in
-[docs/behavior.md](docs/behavior.md).
+supported yet, a `current` or `effort` claim is refused.
 
 ### Motion profiles
 
@@ -262,9 +261,7 @@ colcon test-result --verbose
 
 The tests run against mock motors, see [test/README.md](dynamixel_ros_control/test/README.md).
 `tools/run_sanitizers.sh` runs the suite under ASan with UBSan and under TSan, each in its own
-build tree, see `--help`. Tests that need real motors are in
-[docs/real_robot_tests.md](docs/real_robot_tests.md).
-
+build tree, see `--help`.
 ## Adding a model
 
 [model_list.yaml](dynamixel_ros_control/devices/model_list.yaml) maps model numbers to control
