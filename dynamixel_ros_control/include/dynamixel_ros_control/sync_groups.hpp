@@ -55,6 +55,7 @@ private:
 
   std::unordered_map<std::string, Joint>* joints_{nullptr};
   DynamixelDriver* driver_{nullptr};
+  double discarded_goal_{0.0};  ///< Read target of a goal register whose joint does not declare it
 };
 
 }  // namespace dynamixel_ros_control

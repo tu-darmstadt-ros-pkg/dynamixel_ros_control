@@ -108,14 +108,29 @@ bool SyncGroups::setUpStateRead(const std::set<std::string>& state_interfaces)
 
 bool SyncGroups::setUpGoalRead()
 {
+  // One sync read fetches the same registers from every motor, so a joint also reads the goal
+  // registers of interfaces only other joints declare, into a value nobody uses
+  std::set<std::string> goal_registers;
+  for (auto& [name, joint] : *joints_) {
+    for (const auto& cmd_interface : joint.getAvailableCommandInterfaces()) {
+      goal_registers.insert(joint.commandInterfaceToRegisterName(cmd_interface));
+    }
+  }
   return initReadGroup(goal_read, "goal",
-                       [](Joint& joint, std::unordered_map<std::string, DxlValueMappingList>& mappings) {
+                       [this, &goal_registers](Joint& joint,
+                                               std::unordered_map<std::string, DxlValueMappingList>& mappings) {
+                         std::set<std::string> undeclared = goal_registers;
                          for (const auto& cmd_interface : joint.getAvailableCommandInterfaces()) {
                            // NaN until the first read, so an unread goal never verifies by accident
                            joint.read_goal_values[cmd_interface] = std::numeric_limits<double>::quiet_NaN();
-                           mappings[joint.commandInterfaceToRegisterName(cmd_interface)].emplace_back(
-                               joint.dynamixel.get(),
-                               DxlValue(&joint.read_goal_values.at(cmd_interface), joint.commandRatio(cmd_interface)));
+                           const std::string register_name = joint.commandInterfaceToRegisterName(cmd_interface);
+                           undeclared.erase(register_name);
+                           mappings[register_name].emplace_back(joint.dynamixel.get(),
+                                                                DxlValue(&joint.read_goal_values.at(cmd_interface),
+                                                                         joint.commandRatio(cmd_interface)));
+                         }
+                         for (const auto& register_name : undeclared) {
+                           mappings[register_name].emplace_back(joint.dynamixel.get(), DxlValue(&discarded_goal_));
                          }
                        });
 }

@@ -31,6 +31,10 @@ struct WriteEntry
   bool out_of_range_reported{false};
 };
 
+/// @brief Writes the bound registers of many motors through their indirect data range.
+/// - Every motor lays its registers out as one contiguous range from the same start address.
+/// - Motors whose ranges have the same length share one sync write packet. A packet carries a single
+///   length, so each further length costs one packet per write.
 class SyncWriteManager
 {
 public:
@@ -80,6 +84,15 @@ private:
 
   std::unordered_map<Dynamixel*, std::vector<WriteEntry>> write_entries_;
 
+  /// One sync write per length of the motors' data ranges, with the motors that share it
+  struct Packet
+  {
+    uint16_t data_length{0};
+    std::vector<Dynamixel*> motors;
+    std::shared_ptr<GroupSyncWrite> sync_write;
+  };
+  std::vector<Packet> packets_;
+
   /// Wire payload of the motor currently being encoded, reused across calls so the encoding
   /// allocates nothing. The SDK's GroupSyncWrite still allocates in every changeParam() and
   /// txPacket(). encodeMotor() assigns it to size before each use. Safe to share between
@@ -88,10 +101,8 @@ private:
 
   unsigned int indirect_address_index_{0};
   uint16_t indirect_data_address_{0};  ///< Shared start address of the group's data range.
-  uint16_t total_data_length_{0};
 
   DynamixelDriver* driver_{nullptr};
-  std::shared_ptr<GroupSyncWrite> sync_write_{nullptr};
 
   unsigned int subsequent_error_count_{0};
   int last_comm_result_{COMM_SUCCESS};

@@ -1,10 +1,22 @@
 #include "dynamixel_ros_control/log.hpp"
 
 #include <cmath>
+#include <map>
 #include <optional>
 #include <dynamixel_ros_control/sync_write_manager.hpp>
 
 namespace dynamixel_ros_control {
+
+namespace {
+uint16_t dataLength(const std::vector<WriteEntry>& entries)
+{
+  uint16_t length = 0;
+  for (const auto& entry : entries) {
+    length += entry.data_length;
+  }
+  return length;
+}
+}  // namespace
 
 bool SyncWriteManager::addRegister(Dynamixel& dxl, const std::string& register_name, double& value, const double ratio)
 {
@@ -61,33 +73,27 @@ bool SyncWriteManager::init(DynamixelDriver& driver)
     return true;
   }
   driver_ = &driver;
-  total_data_length_ = 0;
-  // All motors must register the same byte layout: the sync write sends total_data_length_ bytes
-  // to every ID, so a shorter motor would get padding bytes written through unmapped indirect
-  // slots (hitting whatever register a stale pointer still points to).
-  bool first_motor = true;
+  // A sync write sends one length to every motor in it, so motors whose ranges differ in length go
+  // out in separate packets. Writing padding through a shorter motor's unmapped slots instead would
+  // hit whatever register a stale pointer still points to.
+  std::map<uint16_t, std::vector<Dynamixel*>> motors_by_length;
+  std::set<unsigned int> ids;
   for (const auto& [dxl, write_entries] : write_entries_) {
-    unsigned int dxl_data_length = 0;
-    for (const auto& entry : write_entries) {
-      dxl_data_length += entry.data_length;
-    }
-    if (first_motor) {
-      total_data_length_ = dxl_data_length;
-      first_motor = false;
-    } else if (dxl_data_length != total_data_length_) {
-      DXL_LOG_ERROR("Sync write layout mismatch: motor ID "
-                    << dxl->getIdInt() << " registers " << dxl_data_length << " bytes, other motors "
-                    << total_data_length_ << " bytes. All joints in one sync write group need the same "
-                    << "command interface byte layout.");
+    // Checked here, since two joints on one id with different lengths would never meet in one packet
+    if (!ids.insert(dxl->getIdInt()).second) {
+      DXL_LOG_ERROR("Motor ID " << dxl->getIdInt()
+                                << " is already part of this sync write group. Two joints are configured with the "
+                                   "same 'id' parameter. Give each joint the id of the motor it drives.");
       return false;
     }
+    motors_by_length[dataLength(write_entries)].push_back(dxl);
   }
 
-  indirect_address_index_ = driver.requestIndirectAddresses(total_data_length_);
+  indirect_address_index_ = driver.requestIndirectAddresses(motors_by_length.rbegin()->first);
 
   // Register indirect addresses. Every motor must lay its registers out as one contiguous range
-  // starting at the same address, because that single range is what the sync write sends to all of
-  // them: a motor that starts elsewhere, or leaves a gap, silently receives the wrong registers.
+  // starting at the same address, because the sync write sends its range from that address. A motor
+  // that starts elsewhere, or leaves a gap, silently receives the wrong registers.
   std::optional<uint16_t> group_start;
   for (auto& [dxl, write_entries] : write_entries_) {
     unsigned int indirect_address_index = indirect_address_index_;
@@ -108,7 +114,7 @@ bool SyncWriteManager::init(DynamixelDriver& driver)
                       << entry.register_name << "' on ID " << dxl->getIdInt() << " (address "
                       << entry.indirect_data_address << ", expected " << *expected_address
                       << "). Either the group straddles two indirect address blocks, or this motor's "
-                      << "layout differs from the others - mixed layouts are not supported in one group.");
+                      << "indirect data starts at another address than the others.");
         return false;
       }
       expected_address = static_cast<uint16_t>(*expected_address + entry.data_length);
@@ -116,23 +122,21 @@ bool SyncWriteManager::init(DynamixelDriver& driver)
     }
   }
 
-  // Create sync write group
   indirect_data_address_ = group_start.value_or(0);  // retained so writeSelected can rebuild a group
-  sync_write_ = driver.setSyncWrite(indirect_data_address_, total_data_length_);
-
-  std::vector<unsigned char> tmp(total_data_length_, 0);  // Will not be used
-  for (auto& [dxl, write_entries] : write_entries_) {
-    if (!sync_write_->addParam(dxl->getId(), &tmp[0])) {
-      // The group rejects an id it already holds. Every motor here is a distinct Dynamixel, and a
-      // mimic joint never gets one, so a rejection means two joints carry the same 'id' parameter.
-      DXL_LOG_ERROR("Motor ID " << dxl->getIdInt()
-                                << " is already part of this sync write group. Two joints are configured with the "
-                                   "same 'id' parameter. Give each joint the id of the motor it drives.");
-      // The group holds only the motors added so far. Drop it so write() refuses it instead of
-      // commanding that subset.
-      sync_write_.reset();
-      return false;
+  packets_.clear();
+  for (const auto& [data_length, motors] : motors_by_length) {
+    Packet packet{data_length, motors, driver.setSyncWrite(indirect_data_address_, data_length)};
+    std::vector<unsigned char> tmp(data_length, 0);  // Will not be used
+    for (Dynamixel* dxl : motors) {
+      if (!packet.sync_write->addParam(dxl->getId(), tmp.data())) {
+        DXL_LOG_ERROR("Failed to add motor ID " << dxl->getIdInt() << " to the sync write group.");
+        // The packets hold only the motors added so far. Drop them so write() refuses instead of
+        // commanding that subset.
+        packets_.clear();
+        return false;
+      }
     }
+    packets_.push_back(std::move(packet));
   }
   return true;
 }
@@ -161,7 +165,7 @@ bool SyncWriteManager::rewriteIndirectAddresses(const std::set<Dynamixel*>& moto
 
 void SyncWriteManager::encodeMotor(Dynamixel* dxl, std::vector<WriteEntry>& entries, std::vector<unsigned char>& buffer)
 {
-  buffer.assign(total_data_length_, 0);
+  buffer.assign(dataLength(entries), 0);
   auto* out = buffer.data();
   for (auto& entry : entries) {
     std::optional<int32_t> dxl_value;
@@ -212,39 +216,40 @@ bool SyncWriteManager::writeSelected(const std::set<Dynamixel*>& motors)
   if (write_entries_.empty() || motors.empty()) {
     return true;
   }
-  if (!sync_write_) {
+  if (packets_.empty()) {
     DXL_LOG_ERROR("Sync write manager is not initialized. Dropping selective write.");
     return false;
   }
 
-  // Temporary group over the same indirect layout. The cyclic group and the consecutive-error
+  // Temporary groups over the same indirect layout. The cyclic groups and the consecutive-error
   // counter stay untouched, so emergency writes cannot skew the control loop's error accounting.
-  const auto group = driver_->setSyncWrite(indirect_data_address_, total_data_length_);
-
-  bool any_added = false;
-  for (Dynamixel* dxl : motors) {
-    const auto it = write_entries_.find(dxl);
-    if (it == write_entries_.end()) {
-      continue;  // not registered with this manager
+  bool ok = true;
+  for (const Packet& packet : packets_) {
+    const auto group = driver_->setSyncWrite(indirect_data_address_, packet.data_length);
+    bool any_added = false;
+    for (Dynamixel* dxl : packet.motors) {
+      if (motors.count(dxl) == 0) {
+        continue;
+      }
+      encodeMotor(dxl, write_entries_.at(dxl), encode_buffer_);
+      if (!group->addParam(dxl->getId(), encode_buffer_.data())) {
+        DXL_LOG_ERROR("Failed to add ID " << dxl->getIdInt() << " to a temporary sync write group.");
+        return false;
+      }
+      any_added = true;
     }
-    encodeMotor(dxl, it->second, encode_buffer_);
-    if (!group->addParam(dxl->getId(), encode_buffer_.data())) {
-      DXL_LOG_ERROR("Failed to add ID " << dxl->getIdInt() << " to a temporary sync write group.");
-      return false;
+    if (!any_added) {
+      continue;
     }
-    any_added = true;
+    driver_->countGroupWrite();
+    const int result = group->txPacket();
+    if (result != COMM_SUCCESS) {
+      // The other packets still go out, since an emergency write must reach every motor it can
+      DXL_LOG_ERROR("Selective sync write failed: " << driver_->communicationErrorToString(result));
+      ok = false;
+    }
   }
-  if (!any_added) {
-    return true;
-  }
-
-  driver_->countGroupWrite();
-  const int result = group->txPacket();
-  if (result != COMM_SUCCESS) {
-    DXL_LOG_ERROR("Selective sync write failed: " << driver_->communicationErrorToString(result));
-    return false;
-  }
-  return true;
+  return ok;
 }
 
 bool SyncWriteManager::write()
@@ -252,29 +257,40 @@ bool SyncWriteManager::write()
   if (write_entries_.empty()) {
     return true;
   }
-  if (!sync_write_) {
+  if (packets_.empty()) {
     DXL_LOG_ERROR("Sync write manager is not initialized. Dropping write.");
     return false;
   }
-  for (auto& [dxl, write_entries] : write_entries_) {
-    encodeMotor(dxl, write_entries, encode_buffer_);
-    if (!sync_write_->changeParam(dxl->getId(), encode_buffer_.data())) {
-      // init() puts every motor of write_entries_ into the group, so the id is present here. The
-      // group keeps the previous cycle's payload for a motor it cannot update, so dropping the
-      // packet is the only way this does not become a stale goal sent at the control rate.
-      DXL_LOG_ERROR("Motor ID " << dxl->getIdInt()
-                                << " is not part of the sync write group. Dropping the write instead of sending the "
-                                   "previous cycle's values.");
-      return false;
+  for (const Packet& packet : packets_) {
+    for (Dynamixel* dxl : packet.motors) {
+      encodeMotor(dxl, write_entries_.at(dxl), encode_buffer_);
+      if (!packet.sync_write->changeParam(dxl->getId(), encode_buffer_.data())) {
+        // init() puts every motor of write_entries_ into its packet, so the id is present here. The
+        // group keeps the previous cycle's payload for a motor it cannot update, so dropping the
+        // packet is the only way this does not become a stale goal sent at the control rate.
+        DXL_LOG_ERROR("Motor ID " << dxl->getIdInt()
+                                  << " is not part of the sync write group. Dropping the write instead of sending the "
+                                     "previous cycle's values.");
+        return false;
+      }
     }
   }
 
-  driver_->countGroupWrite();
-  last_comm_result_ = sync_write_->txPacket();
-  if (last_comm_result_ != COMM_SUCCESS) {
+  // Every packet is sent even after a failed one, so one bad transmit does not starve the others
+  bool ok = true;
+  for (const Packet& packet : packets_) {
+    driver_->countGroupWrite();
+    const int result = packet.sync_write->txPacket();
+    if (result != COMM_SUCCESS && ok) {
+      last_comm_result_ = result;
+      ok = false;
+    }
+  }
+  if (!ok) {
     subsequent_error_count_++;
     return false;
   }
+  last_comm_result_ = COMM_SUCCESS;
   subsequent_error_count_ = 0;
   return true;
 }
