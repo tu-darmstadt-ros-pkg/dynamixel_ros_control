@@ -114,6 +114,10 @@ A state interface can be any register name, like `present_input_voltage` above. 
 `position`, `velocity` and so on map to registers in
 [interface_to_register_names.yaml](dynamixel_ros_control/devices/interface_to_register_names.yaml).
 
+Every declared command interface is written each cycle, also while no controller claims it, so
+declare only the interfaces a joint is commanded through. Joints of one bus may declare different
+ones, at the cost of one more sync write packet per cycle.
+
 Hardware parameters. An unknown name or a value that does not parse fails `on_init`.
 
 | Parameter | Default | Effect |

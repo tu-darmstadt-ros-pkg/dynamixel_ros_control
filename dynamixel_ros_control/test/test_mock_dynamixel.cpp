@@ -16,6 +16,7 @@ namespace {
 constexpr uint16_t MODEL_PH = 2020;  // PH54-200-S500-R, indirect pointers in EEPROM
 constexpr uint16_t MODEL_XM = 1020;  // XM430-W350, indirect pointers in RAM
 constexpr uint16_t MODEL_PRO_H54 = 54024;
+constexpr uint16_t MODEL_RH_P12_RNA = 35074;
 
 // The indirect blocks of devices/models/PH.yaml and XM.yaml, which getAddress() does not name
 constexpr uint16_t PH_POINTER_1 = 168;
@@ -80,6 +81,31 @@ TEST_F(MockDynamixelTest, PositionModeMovesTowardTheGoal)
   m->write4Byte(m->getAddress("profile_velocity"), 10000);
   m->write4Byte(m->getAddress("goal_position"), 100000);
   run(*m, 1000);
+  EXPECT_GT(m->getCurrentPosition(), 0.0);
+}
+
+// Measured on the robot's RH-P12-RN(A) with Goal Position followed by Goal Velocity 0
+TEST_F(MockDynamixelTest, AnRhDropsThePositionGoalWhenGoalVelocityIsWrittenAfterIt)
+{
+  const auto m = energised(OperatingMode::CURRENT_BASED_POSITION_CONTROL, 1, MODEL_RH_P12_RNA);
+  const uint16_t goal_position = m->getAddress("goal_position");
+  const uint16_t goal_velocity = m->getAddress("goal_velocity");
+  ASSERT_EQ(handler_.write4ByteTxRx(port_, 1, goal_position, 500, &error_), COMM_SUCCESS);
+  ASSERT_EQ(handler_.write4ByteTxRx(port_, 1, goal_velocity, 0, &error_), COMM_SUCCESS);
+  run(*m, 100);
+  EXPECT_EQ(m->getCurrentPosition(), 0.0);
+
+  ASSERT_EQ(handler_.write4ByteTxRx(port_, 1, goal_position, 500, &error_), COMM_SUCCESS);
+  run(*m, 100);
+  EXPECT_GT(m->getCurrentPosition(), 0.0) << "a new position goal did not move it";
+}
+
+TEST_F(MockDynamixelTest, APSeriesKeepsThePositionGoalWhenGoalVelocityIsWrittenAfterIt)
+{
+  const auto m = energised(OperatingMode::POSITION_CONTROL);
+  ASSERT_EQ(handler_.write4ByteTxRx(port_, 1, m->getAddress("goal_position"), 100000, &error_), COMM_SUCCESS);
+  ASSERT_EQ(handler_.write4ByteTxRx(port_, 1, m->getAddress("goal_velocity"), 0, &error_), COMM_SUCCESS);
+  run(*m, 100);
   EXPECT_GT(m->getCurrentPosition(), 0.0);
 }
 

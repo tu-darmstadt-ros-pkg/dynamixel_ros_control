@@ -264,6 +264,27 @@ TEST_F(GripperCapTest, MaxCurrentIsAcceptedInCurrentBasedPosition)
             hardware_interface::return_type::OK);
 }
 
+// athena's arm bus, with velocity on the arm joints and none on the RH gripper
+TEST_F(GripperCapTest, AGripperWithoutVelocityAndTheArmBesideItBothReachTheirGoals)
+{
+  startComponent("athena_arm_interface", [](std::string urdf) {
+    const std::string velocity = "<command_interface name=\"velocity\"/>";
+    urdf.erase(urdf.find(velocity, urdf.find("<param name=\"id\">" + std::to_string(GRIPPER_ID) + "</param>")),
+               velocity.size());
+    return asRhP12Rna(withLimits(std::move(urdf)));
+  });
+  ASSERT_EQ(commands_.count("gripper_servo_joint/velocity"), 0U);
+  claim({"gripper_servo_joint/position", "gripper_servo_joint/max_current", "arm_joint_2/position"});
+  const double gripper_goal = position("gripper_servo_joint") + 0.3;
+  const double arm_goal = position("arm_joint_2") + 0.3;
+  setCommand("gripper_servo_joint/position", gripper_goal);
+  setCommand("gripper_servo_joint/max_current", 1.0);
+  setCommand("arm_joint_2/position", arm_goal);
+  cycles(100);
+  EXPECT_NEAR(position("gripper_servo_joint"), gripper_goal, 0.01);
+  EXPECT_NEAR(position("arm_joint_2"), arm_goal, 0.01);
+}
+
 TEST_F(GripperCapTest, MaxCurrentIsRefusedWhereGoalCurrentDoesNotLimit)
 {
   startComponent("athena_arm_interface", asRhP12Rna);

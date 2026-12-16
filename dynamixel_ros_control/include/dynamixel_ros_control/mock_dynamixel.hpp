@@ -357,6 +357,8 @@ private:
   bool isGoalRegisterAddress(uint16_t address) const;
   /// drive_mode bit 2, in which the profile registers are durations, which the model ignores
   bool isTimeBasedProfile() const;
+  /// Whether @p address is a byte of @p register_name, which starts at @p start (0 for none)
+  bool inRegister(uint16_t address, uint16_t start, const std::string& register_name) const;
   double getPositionModeVelocityLimit() const;
   std::pair<double, double> getPositionLimits() const;
   double getAccelerationLimit() const;
@@ -451,6 +453,8 @@ private:
   bool indirect_in_ram_ = false;  ///< X series, a reboot resets the pointers
   bool profile_velocity_bounded_ = false;
   bool zero_goal_current_uncapped_ = false;
+  bool goal_velocity_drops_position_goal_ = false;
+  bool position_goal_dropped_ = false;  ///< Holds where it is until the next Goal Position write
 };
 
 /// The motors this process simulates. The plugin reaches them with use_dummy.

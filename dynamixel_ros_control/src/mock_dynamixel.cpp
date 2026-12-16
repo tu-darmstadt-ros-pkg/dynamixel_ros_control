@@ -55,6 +55,10 @@ const std::set<std::string> PROFILE_VELOCITY_BOUNDED_SERIES = {
 /// H54-200-S500-R e-Manual). The others hold no current at 0.
 const std::set<std::string> ZERO_GOAL_CURRENT_UNCAPPED_SERIES = {"PROExt"};
 
+/// Series that drop the move to the Goal Position when Goal Velocity is written after it, measured on
+/// an RH-P12-RN(A) in current-based position mode. The e-Manual does not mention it.
+const std::set<std::string> GOAL_VELOCITY_DROPS_POSITION_GOAL_SERIES = {"RH_P12_RNA"};
+
 }  // namespace
 
 MockDynamixel::MockDynamixel(const uint8_t id, const uint16_t model_number)
@@ -205,6 +209,7 @@ void MockDynamixel::loadModelSpecs(const uint16_t model_number)
     const YAML::Node model_node = YAML::LoadFile(devices + "models/" + series.as<std::string>() + ".yaml");
     profile_velocity_bounded_ = PROFILE_VELOCITY_BOUNDED_SERIES.count(series.as<std::string>()) != 0;
     zero_goal_current_uncapped_ = ZERO_GOAL_CURRENT_UNCAPPED_SERIES.count(series.as<std::string>()) != 0;
+    goal_velocity_drops_position_goal_ = GOAL_VELOCITY_DROPS_POSITION_GOAL_SERIES.count(series.as<std::string>()) != 0;
 
     if (model_node["unit_conversions"]) {
       auto conversions = model_node["unit_conversions"];
@@ -523,6 +528,11 @@ bool MockDynamixel::busWatchdogLatched() const
   return static_cast<int8_t>(memory_[bus_watchdog_addr_]) < 0;
 }
 
+bool MockDynamixel::inRegister(const uint16_t address, const uint16_t start, const std::string& register_name) const
+{
+  return start != 0 && address >= start && address < start + std::max<uint8_t>(getLength(register_name), 1);
+}
+
 bool MockDynamixel::isGoalRegisterAddress(const uint16_t address) const
 {
   for (const auto& [start, name] :
@@ -669,6 +679,7 @@ void MockDynamixel::powerCycle()
 void MockDynamixel::resetRAMRegisters()
 {
   std::lock_guard<std::recursive_mutex> lock(memory_mutex_);
+  position_goal_dropped_ = false;
   for (const auto& [addr, len] : ram_registers_) {
     for (uint8_t i = 0; i < len; ++i) {
       if (static_cast<size_t>(addr + i) < memory_.size()) {
@@ -779,6 +790,9 @@ void MockDynamixel::updatePositionMode(const double dt, const bool enforce_limit
   double vel_limit = getPositionModeVelocityLimit();
   double acc_limit = getAccelerationLimit();
 
+  if (position_goal_dropped_) {
+    goal_pos = current_position_;
+  }
   double pos_error = goal_pos - current_position_;
 
   // Trapezoidal profile
@@ -1008,6 +1022,11 @@ std::optional<MockStatus> MockDynamixel::answerWrite(const uint16_t address, con
     const bool locked = targets[i] == torque_enable_addr_ && data[i] != 0 && shutdownLatched();
     if (register_write_faults_.count(targets[i]) == 0 && !locked) {
       store(targets[i], data[i]);
+      if (goal_velocity_drops_position_goal_ && inRegister(targets[i], goal_velocity_addr_, "goal_velocity")) {
+        position_goal_dropped_ = true;
+      } else if (inRegister(targets[i], goal_position_addr_, "goal_position")) {
+        position_goal_dropped_ = false;
+      }
     }
   }
   if (!respondsToStatus()) {

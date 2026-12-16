@@ -84,6 +84,95 @@ TEST_F(SyncManagerTest, ASyncWriteGroupWithTwoJointsOnOneIdFailsToInitialise)
   EXPECT_FALSE(manager.write()) << "an incomplete group wrote";
 }
 
+constexpr uint16_t MODEL_RH_P12_RNA = 35074;
+
+/// An arm joint with velocity and an RH gripper without it, as on athena's arm bus
+class MixedLayoutTest : public SyncManagerTest
+{
+protected:
+  void SetUp() override
+  {
+    SyncManagerTest::SetUp();
+    arm_ = &connected(1);
+    gripper_ = &connected(2, MODEL_RH_P12_RNA);
+    ASSERT_TRUE(manager_.addRegister(*arm_, DXL_REGISTER_CMD_POSITION, arm_position_));
+    ASSERT_TRUE(manager_.addRegister(*arm_, DXL_REGISTER_CMD_VELOCITY, arm_velocity_));
+    ASSERT_TRUE(manager_.addRegister(*gripper_, DXL_REGISTER_CMD_POSITION, gripper_position_));
+    ASSERT_TRUE(manager_.init(driver_));
+  }
+
+  static uint32_t ticks(const Dynamixel& dxl, const char* register_name, const double value)
+  {
+    return static_cast<uint32_t>(dxl.unitToDxlValue(register_name, value).value());
+  }
+
+  static uint32_t goal(const uint8_t id, const char* register_name)
+  {
+    return motor(id)->read4Byte(motor(id)->getAddress(register_name));
+  }
+
+  bool armWritten() const
+  {
+    return goal(1, DXL_REGISTER_CMD_POSITION) == ticks(*arm_, DXL_REGISTER_CMD_POSITION, arm_position_) &&
+           goal(1, DXL_REGISTER_CMD_VELOCITY) == ticks(*arm_, DXL_REGISTER_CMD_VELOCITY, arm_velocity_);
+  }
+
+  bool gripperWritten() const
+  {
+    return goal(2, DXL_REGISTER_CMD_POSITION) == ticks(*gripper_, DXL_REGISTER_CMD_POSITION, gripper_position_);
+  }
+
+  Dynamixel* arm_{nullptr};
+  Dynamixel* gripper_{nullptr};
+  double arm_position_{1.0};
+  double arm_velocity_{0.5};
+  double gripper_position_{1.0};
+  SyncWriteManager manager_;
+};
+
+TEST_F(MixedLayoutTest, EachMotorGetsOnlyTheRegistersItBinds)
+{
+  motor(2)->startWriteTrace();
+  ASSERT_TRUE(manager_.write());
+  EXPECT_TRUE(armWritten());
+  EXPECT_TRUE(gripperWritten());
+
+  arm_position_ = gripper_position_ = 2.0;
+  arm_velocity_ = 0.25;
+  ASSERT_TRUE(manager_.writeSelected({arm_, gripper_}));
+  EXPECT_TRUE(armWritten());
+  EXPECT_TRUE(gripperWritten());
+
+  EXPECT_EQ(motor(2)->firstWriteIndex(DXL_REGISTER_CMD_VELOCITY), -1) << "the gripper's Goal Velocity was written";
+}
+
+// The next group takes the indirect slots after the longest range, not after the gripper's
+TEST_F(MixedLayoutTest, AGroupSetUpAfterwardsLeavesTheLongerRangeIntact)
+{
+  bool torque = false;
+  SyncWriteManager next;
+  ASSERT_TRUE(next.addRegister(*arm_, DXL_REGISTER_CMD_TORQUE, torque));
+  ASSERT_TRUE(next.addRegister(*gripper_, DXL_REGISTER_CMD_TORQUE, torque));
+  ASSERT_TRUE(next.init(driver_));
+  ASSERT_TRUE(manager_.write());
+  EXPECT_TRUE(armWritten());
+}
+
+// A transmit failure of one packet must not keep the goals of the other motors from going out
+TEST_F(MixedLayoutTest, AFailedPacketStillSendsTheOther)
+{
+  arm_position_ = gripper_position_ = 2.0;
+  MockDynamixelManager::instance().failNextSyncWriteTransmissions(1);
+  EXPECT_FALSE(manager_.write());
+  EXPECT_EQ(manager_.getErrorCount(), 1U);
+  EXPECT_NE(armWritten(), gripperWritten()) << "exactly the packet that did not fail arrives";
+
+  ASSERT_TRUE(manager_.write());
+  EXPECT_EQ(manager_.getErrorCount(), 0U);
+  EXPECT_TRUE(armWritten());
+  EXPECT_TRUE(gripperWritten());
+}
+
 TEST_F(SyncManagerTest, AWriteOfSelectedMotorsLeavesTheOthersAlone)
 {
   Dynamixel& dxl1 = connected(1);
