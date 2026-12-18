@@ -61,8 +61,9 @@ enum class CommunicationFault : uint8_t
 /// How a motor mishandles the writes to one register
 enum class RegisterWriteFault : uint8_t
 {
-  DROP,    ///< acknowledged and not applied, the master sees success
-  TIMEOUT  ///< neither answered nor applied
+  DROP,        ///< acknowledged and not applied, the master sees success
+  TIMEOUT,     ///< neither answered nor applied
+  STATUS_LOST  ///< applied and not answered, as when the status packet is corrupted
 };
 
 /// A read fault count meaning every read
@@ -177,6 +178,8 @@ public:
   /// Writes to the register fail, also through an indirect slot
   void setRegisterWriteFault(const std::string& register_name, RegisterWriteFault fault);
   void clearRegisterWriteFaults();
+  /// The next @p count writes covering the register time out, which tells a caller that retries
+  void setRegisterWriteTimeoutCount(const std::string& register_name, int count);
 
   /// @brief Every read covering the register times out, also through an indirect slot. A motor
   /// answers a read whole or not at all, so a group over the register gets no answer from it.
@@ -437,6 +440,7 @@ private:
   std::atomic<CommunicationFault> comm_fault_{CommunicationFault::NONE};
   // By resolved address, one entry per byte
   std::map<uint16_t, RegisterWriteFault> register_write_faults_;
+  std::map<uint16_t, int> register_write_timeouts_;       ///< writes left to time out
   mutable std::map<uint16_t, int> register_read_faults_;  ///< reads left to fail
   std::map<uint16_t, std::function<void()>> register_read_hooks_;
   bool write_trace_enabled_ = false;

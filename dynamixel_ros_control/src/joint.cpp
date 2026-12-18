@@ -19,6 +19,20 @@ std::string interfaceToRegisterName(const std::string& interface_name,
   return it != conversion_map.end() ? it->second : interface_name;
 }
 
+/// A failed write may have landed with only its status lost, so the register decides before one retry
+template <typename T>
+bool writeRegisterChecked(const dynamixel_ros_control::Dynamixel& dynamixel, const char* register_name, const T value)
+{
+  if (dynamixel.writeRegister(register_name, value)) {
+    return true;
+  }
+  T live{};
+  if (dynamixel.readRegister(register_name, live) && live == value) {
+    return true;
+  }
+  return dynamixel.writeRegister(register_name, value);
+}
+
 }  // namespace
 
 namespace dynamixel_ros_control {
@@ -334,18 +348,18 @@ bool Joint::writeControlMode(const ControlMode mode, const bool leave_torque_off
     }
   }
   if (leave_torque_off ? !torque_proven_off : restore_torque) {
-    if (!dynamixel->writeRegister(DXL_REGISTER_CMD_TORQUE, false)) {
+    if (!writeRegisterChecked(*dynamixel, DXL_REGISTER_CMD_TORQUE, false)) {
       return false;
     }
     torque = false;
     torque_observed = TorqueState::Off;
   }
-  if (!dynamixel->writeRegister(DXL_REGISTER_CONTROL_MODE, static_cast<int32_t>(mode))) {
+  if (!writeRegisterChecked(*dynamixel, DXL_REGISTER_CONTROL_MODE, static_cast<int32_t>(mode))) {
     return false;
   }
   control_mode_ = mode;
   if (restore_torque) {
-    if (!dynamixel->writeRegister(DXL_REGISTER_CMD_TORQUE, true)) {
+    if (!writeRegisterChecked(*dynamixel, DXL_REGISTER_CMD_TORQUE, true)) {
       return false;
     }
     torque = true;
