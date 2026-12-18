@@ -505,11 +505,12 @@ void MockDynamixel::tripBusWatchdog()
   if (bus_watchdog_addr_ == 0 || static_cast<size_t>(bus_watchdog_addr_) >= memory_.size()) {
     return;  // model without the register
   }
-  // The firmware stops the motor: rate and force goals to zero, the position goal where it stands
+  // The firmware holds position, Goal Current stays the cap a held joint needs outside current control
   if (goal_velocity_addr_ > 0) {
     write4Byte(goal_velocity_addr_, 0);
   }
-  if (goal_current_addr_ > 0) {
+  if (goal_current_addr_ > 0 && operating_mode_addr_ > 0 &&
+      static_cast<OperatingMode>(read1Byte(operating_mode_addr_)) == OperatingMode::CURRENT_CONTROL) {
     write2Byte(goal_current_addr_, 0);
   }
   if (goal_position_addr_ > 0 && present_position_addr_ > 0) {

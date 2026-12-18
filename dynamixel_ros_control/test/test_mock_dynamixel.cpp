@@ -273,7 +273,7 @@ TEST_F(MockDynamixelTest, AnXSeriesTakesAProfileVelocityAboveTheVelocityLimit)
 // Bus watchdog
 // ============================================================================
 
-// The firmware stops the motor on a trip: rate and force goals go to zero, the position goal stays
+// The firmware stops the motor on a trip: the velocity goal goes to zero, the position goal stays
 // where the motor stands
 TEST_F(MockDynamixelTest, BusWatchdogTripHaltsATurningMotor)
 {

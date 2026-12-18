@@ -108,3 +108,24 @@ TEST(ServoLaw, ArmJoint1HoldsWhereItStandsAtTorqueOn)
   EXPECT_NEAR(servoDrive(command, MODEL, transmission, joint_position).velocity, 0.0, 1e-3);
   manager.reset();
 }
+
+// The firmware holds position on a bus watchdog trip, a velocity mode arm joint must not go limp
+TEST(ServoLaw, BusWatchdogTripKeepsAVelocityModeJointHolding)
+{
+  auto& manager = MockDynamixelManager::instance();
+  manager.reset();
+  manager.addMotor(11, 2020);
+  const auto motor = manager.getMotor(11);
+  motor->write1Byte(motor->getAddress("operating_mode"), static_cast<uint8_t>(OperatingMode::VELOCITY_CONTROL));
+  motor->write2Byte(motor->getAddress("current_limit"), 2000);
+  motor->write2Byte(motor->getAddress("goal_current"), 2000);
+  motor->write1Byte(motor->getAddress("torque_enable"), 1);
+  const ServoCommand before = motor->followPlant(0.02, 0.3, 0.0, 0.0);
+  ASSERT_GT(before.current_limit, 0.0);
+
+  motor->tripBusWatchdog();
+  const ServoCommand after = motor->followPlant(0.02, 0.3, 0.0, 0.0);
+  EXPECT_TRUE(after.torque_on);
+  EXPECT_DOUBLE_EQ(after.current_limit, before.current_limit);
+  manager.reset();
+}
