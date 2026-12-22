@@ -150,6 +150,71 @@ TEST_F(HardwareInterfaceTest, ModeSwitchSuccess_UpdatesCache)
   }
 }
 
+// A lost status packet leaves open whether a mode switch write landed. The switch has to ask the
+// register instead of failing, which secures the arm with its torque off.
+TEST_F(HardwareInterfaceTest, ModeSwitchWritesWhoseStatusIsLostStillLand)
+{
+  std::this_thread::sleep_for(300ms);
+  ASSERT_TRUE(loadAndActivateController("arm_velocity_controller"));
+  std::this_thread::sleep_for(200ms);
+
+  for (uint8_t id : ARM_MOTOR_IDS) {
+    auto motor = MockDynamixelManager::instance().getMotor(id);
+    ASSERT_EQ(motor->read1Byte(motor->getAddress("torque_enable")), 1)
+        << "Motor " << static_cast<int>(id) << " has no torque before the switch, the test premise does not hold";
+    motor->setRegisterWriteFault("torque_enable", RegisterWriteFault::STATUS_LOST);
+    motor->setRegisterWriteFault("operating_mode", RegisterWriteFault::STATUS_LOST);
+  }
+
+  ASSERT_TRUE(loadController("arm_position_controller"));
+  EXPECT_TRUE(switch_controllers({"arm_position_controller"}, {"arm_velocity_controller"}));
+  std::this_thread::sleep_for(400ms);
+
+  const std::set<uint8_t> extended_position_ids = {ARM_JOINT_1_ID, ARM_JOINT_3_ID, ARM_JOINT_5_ID, ARM_JOINT_7_ID};
+  for (uint8_t id : ARM_MOTOR_IDS) {
+    auto motor = MockDynamixelManager::instance().getMotor(id);
+    const auto expected = extended_position_ids.count(id) != 0 ? OperatingMode::EXTENDED_POSITION_CONTROL :
+                                                                 OperatingMode::POSITION_CONTROL;
+    EXPECT_EQ(motor->read1Byte(motor->getAddress("operating_mode")), static_cast<uint8_t>(expected))
+        << "Motor " << static_cast<int>(id);
+    EXPECT_EQ(motor->read1Byte(motor->getAddress("torque_enable")), 1)
+        << "Motor " << static_cast<int>(id) << " lost its torque on the switch";
+    motor->clearRegisterWriteFaults();
+  }
+  EXPECT_EQ(hardwareComponentState("athena_arm_interface"), "active");
+}
+
+// A mode write that does not land once, as on a corrupted instruction, comes after the torque off.
+// Failing there would leave the arm limp, a second write saves the switch.
+TEST_F(HardwareInterfaceTest, ModeSwitchRetriesAModeWriteThatDidNotLand)
+{
+  std::this_thread::sleep_for(300ms);
+  ASSERT_TRUE(loadAndActivateController("arm_velocity_controller"));
+  std::this_thread::sleep_for(200ms);
+
+  for (uint8_t id : ARM_MOTOR_IDS) {
+    auto motor = MockDynamixelManager::instance().getMotor(id);
+    ASSERT_EQ(motor->read1Byte(motor->getAddress("torque_enable")), 1)
+        << "Motor " << static_cast<int>(id) << " has no torque before the switch, the test premise does not hold";
+    motor->setRegisterWriteTimeoutCount("operating_mode", 1);
+  }
+
+  ASSERT_TRUE(loadController("arm_position_controller"));
+  EXPECT_TRUE(switch_controllers({"arm_position_controller"}, {"arm_velocity_controller"}));
+  std::this_thread::sleep_for(400ms);
+
+  for (uint8_t id : ARM_MOTOR_IDS) {
+    auto motor = MockDynamixelManager::instance().getMotor(id);
+    EXPECT_NE(motor->read1Byte(motor->getAddress("operating_mode")),
+              static_cast<uint8_t>(OperatingMode::VELOCITY_CONTROL))
+        << "Motor " << static_cast<int>(id);
+    EXPECT_EQ(motor->read1Byte(motor->getAddress("torque_enable")), 1)
+        << "Motor " << static_cast<int>(id) << " lost its torque on the switch";
+    motor->clearRegisterWriteFaults();
+  }
+  EXPECT_EQ(hardwareComponentState("athena_arm_interface"), "active");
+}
+
 // The stock controller manager's default switch (no activate_asap), as the spawner and the
 // orchestrator send it: perform runs on the service thread beside read() and write(). The switch
 // still lands, and the overlap costs skipped cycles, not a fault.

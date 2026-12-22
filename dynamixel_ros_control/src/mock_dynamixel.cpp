@@ -352,6 +352,20 @@ void MockDynamixel::clearRegisterWriteFaults()
 {
   std::lock_guard<std::recursive_mutex> lock(memory_mutex_);
   register_write_faults_.clear();
+  register_write_timeouts_.clear();
+}
+
+void MockDynamixel::setRegisterWriteTimeoutCount(const std::string& register_name, const int count)
+{
+  std::lock_guard<std::recursive_mutex> lock(memory_mutex_);
+  const uint16_t address = getAddress(register_name);
+  if (address == 0 || count <= 0) {
+    return;
+  }
+  const uint8_t length = std::max<uint8_t>(getLength(register_name), 1);
+  for (uint8_t i = 0; i < length; ++i) {
+    register_write_timeouts_[static_cast<uint16_t>(address + i)] = count;
+  }
 }
 void MockDynamixel::setRegisterReadFault(const std::string& register_name)
 {
@@ -491,11 +505,12 @@ void MockDynamixel::tripBusWatchdog()
   if (bus_watchdog_addr_ == 0 || static_cast<size_t>(bus_watchdog_addr_) >= memory_.size()) {
     return;  // model without the register
   }
-  // The firmware stops the motor: rate and force goals to zero, the position goal where it stands
+  // The firmware holds position, Goal Current stays the cap a held joint needs outside current control
   if (goal_velocity_addr_ > 0) {
     write4Byte(goal_velocity_addr_, 0);
   }
-  if (goal_current_addr_ > 0) {
+  if (goal_current_addr_ > 0 && operating_mode_addr_ > 0 &&
+      static_cast<OperatingMode>(read1Byte(operating_mode_addr_)) == OperatingMode::CURRENT_CONTROL) {
     write2Byte(goal_current_addr_, 0);
   }
   if (goal_position_addr_ > 0 && present_position_addr_ > 0) {
@@ -1007,10 +1022,22 @@ std::optional<MockStatus> MockDynamixel::answerWrite(const uint16_t address, con
   for (uint16_t i = 0; i < length; ++i) {
     targets.push_back(resolveAddress(static_cast<uint16_t>(address + i)));
   }
-  if (std::any_of(targets.begin(), targets.end(), [this](const uint16_t target) {
-        const auto fault = register_write_faults_.find(target);
-        return fault != register_write_faults_.end() && fault->second == RegisterWriteFault::TIMEOUT;
-      })) {
+  const auto has_fault = [this, &targets](const RegisterWriteFault kind) {
+    return std::any_of(targets.begin(), targets.end(), [this, kind](const uint16_t target) {
+      const auto fault = register_write_faults_.find(target);
+      return fault != register_write_faults_.end() && fault->second == kind;
+    });
+  };
+  bool counted_timeout = false;
+  for (const uint16_t target : targets) {
+    if (const auto it = register_write_timeouts_.find(target); it != register_write_timeouts_.end()) {
+      counted_timeout = true;
+      if (--it->second <= 0) {
+        register_write_timeouts_.erase(it);
+      }
+    }
+  }
+  if (counted_timeout || has_fault(RegisterWriteFault::TIMEOUT)) {
     return std::nullopt;
   }
   if (bus_watchdog_addr_ > 0 && std::find(targets.begin(), targets.end(), bus_watchdog_addr_) != targets.end()) {
@@ -1020,7 +1047,9 @@ std::optional<MockStatus> MockDynamixel::answerWrite(const uint16_t address, con
     // After a shutdown "REBOOT is the only method to reset Torque Enable to 1". The manual does not
     // say how the status answers, so the write is acknowledged and not applied.
     const bool locked = targets[i] == torque_enable_addr_ && data[i] != 0 && shutdownLatched();
-    if (register_write_faults_.count(targets[i]) == 0 && !locked) {
+    const auto fault = register_write_faults_.find(targets[i]);
+    const bool applies = fault == register_write_faults_.end() || fault->second == RegisterWriteFault::STATUS_LOST;
+    if (applies && !locked) {
       store(targets[i], data[i]);
       if (goal_velocity_drops_position_goal_ && inRegister(targets[i], goal_velocity_addr_, "goal_velocity")) {
         position_goal_dropped_ = true;
@@ -1029,7 +1058,7 @@ std::optional<MockStatus> MockDynamixel::answerWrite(const uint16_t address, con
       }
     }
   }
-  if (!respondsToStatus()) {
+  if (!respondsToStatus() || has_fault(RegisterWriteFault::STATUS_LOST)) {
     return std::nullopt;
   }
   return MockStatus{statusError(0), {}};
