@@ -23,6 +23,17 @@ TEST_F(LoggingTest, DebugOnOneComponentLeavesTheOthersAlone)
       << "debug on the flippers switched the arm to DEBUG too";
 }
 
+TEST_F(LoggingTest, AModeSwitchLogsWhereItsTimeWent)
+{
+  startComponent("athena_arm_interface");
+  const ProblemCapture capture(RCUTILS_LOG_SEVERITY_INFO);
+  ASSERT_EQ(hardware_->perform_command_mode_switch({"arm_joint_1/velocity", "arm_joint_2/velocity"}, {}),
+            hardware_interface::return_type::OK);
+  EXPECT_FALSE(capture.loggerOf("changed the mode of 2 joint(s) (").empty())
+      << "the timing of a mode switch did not name its mode changes";
+  EXPECT_FALSE(capture.loggerOf("group reads").empty()) << "the timing of a mode switch did not name its transfers";
+}
+
 TEST_F(LoggingTest, AFailingBusIsReportedOncePerSecond)
 {
   startComponent("athena_flipper_interface");

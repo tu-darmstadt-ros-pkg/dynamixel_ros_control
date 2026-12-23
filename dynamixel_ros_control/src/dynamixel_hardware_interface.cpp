@@ -665,6 +665,7 @@ DynamixelHardwareInterface::perform_command_mode_switch(const std::vector<std::s
 {
   const Stopwatch mode_switch_timer;
   std::lock_guard<BusMutex> lock(dynamixel_comm_mutex_);
+  const CommStats stats_at_start = driver_.getCommStats();
 
   // Checked again here, because a controller manager may skip prepare. Before anything changes.
   if (const std::string refusal = switchRefusal(start_interfaces, stop_interfaces); !refusal.empty()) {
@@ -793,6 +794,7 @@ DynamixelHardwareInterface::perform_command_mode_switch(const std::vector<std::s
 
   // Write control mode. Every joint is considered, not just the switched ones: a controllerless
   // joint parked in a non-position mode is pulled to its preferred position mode here too.
+  const Stopwatch mode_change_timer;
   std::vector<std::string> joints_with_mode_change;
   for (auto& [name, joint] : joints_) {
     const bool mode_changes = joint.getRequiredControlModeChange().has_value();
@@ -804,6 +806,7 @@ DynamixelHardwareInterface::perform_command_mode_switch(const std::vector<std::s
       joints_with_mode_change.push_back(name);
     }
   }
+  const double mode_change_ms = mode_change_timer.elapsedMs();
 
   // A mode change makes the firmware re-anchor its goals, so they are verified again before the cyclic write
   if (!joints_with_mode_change.empty() &&
@@ -837,7 +840,10 @@ DynamixelHardwareInterface::perform_command_mode_switch(const std::vector<std::s
   mode_switch_failed_ = false;
   // The claims set the colour of a torqued joint, and a switch on one changes no torque
   updateLeds();
-  DXL_LOG_INFO("[timing] perform_command_mode_switch took " << static_cast<int>(mode_switch_timer.elapsedMs()) << " ms");
+  DXL_LOG_INFO("[timing] perform_command_mode_switch took "
+               << static_cast<int>(mode_switch_timer.elapsedMs()) << " ms, of which "
+               << static_cast<int>(mode_change_ms) << " ms changed the mode of " << joints_with_mode_change.size()
+               << " joint(s) (" << driver_.getCommStats().delta(stats_at_start).toString() << ")");
   return hardware_interface::return_type::OK;
 }
 

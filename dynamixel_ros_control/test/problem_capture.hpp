@@ -3,6 +3,7 @@
 
 #include <rcutils/logging.h>
 
+#include <atomic>
 #include <cstdarg>
 #include <cstdio>
 #include <mutex>
@@ -14,11 +15,12 @@ namespace dynamixel_ros_control::test {
 inline std::mutex messages_mutex;
 inline std::vector<std::string> messages;
 inline std::vector<std::string> logger_names;
+inline std::atomic<int> capture_severity{RCUTILS_LOG_SEVERITY_WARN};
 
 inline void captureProblems(const rcutils_log_location_t* /*location*/, int severity, const char* name,
                             rcutils_time_point_value_t /*timestamp*/, const char* format, va_list* args)
 {
-  if (severity < RCUTILS_LOG_SEVERITY_WARN) {
+  if (severity < capture_severity) {
     return;
   }
   char message[1024];
@@ -31,15 +33,16 @@ inline void captureProblems(const rcutils_log_location_t* /*location*/, int seve
   logger_names.emplace_back(name);
 }
 
-/// Collects warnings and errors while it lives
+/// Collects warnings and errors while it lives, or every message from @p min_severity up
 struct ProblemCapture
 {
-  ProblemCapture()
+  explicit ProblemCapture(const int min_severity = RCUTILS_LOG_SEVERITY_WARN)
   {
     {
       const std::lock_guard<std::mutex> lock(messages_mutex);
       messages.clear();
       logger_names.clear();
+      capture_severity = min_severity;
     }
     rcutils_logging_set_output_handler(captureProblems);
   }
