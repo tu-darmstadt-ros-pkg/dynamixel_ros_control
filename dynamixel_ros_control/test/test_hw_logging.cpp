@@ -1,6 +1,8 @@
 #include <rcutils/logging.h>
 
+#include <chrono>
 #include <string>
+#include <thread>
 #include <tuple>
 
 #include "direct_hardware_fixture.hpp"
@@ -23,6 +25,17 @@ TEST_F(LoggingTest, DebugOnOneComponentLeavesTheOthersAlone)
       << "debug on the flippers switched the arm to DEBUG too";
 }
 
+TEST_F(LoggingTest, AModeSwitchLogsWhereItsTimeWent)
+{
+  startComponent("athena_arm_interface");
+  const ProblemCapture capture(RCUTILS_LOG_SEVERITY_INFO);
+  ASSERT_EQ(hardware_->perform_command_mode_switch({"arm_joint_1/velocity", "arm_joint_2/velocity"}, {}),
+            hardware_interface::return_type::OK);
+  EXPECT_FALSE(capture.loggerOf("changed the mode of 2 joint(s) (").empty())
+      << "the timing of a mode switch did not name its mode changes";
+  EXPECT_FALSE(capture.loggerOf("group reads").empty()) << "the timing of a mode switch did not name its transfers";
+}
+
 TEST_F(LoggingTest, AFailingBusIsReportedOncePerSecond)
 {
   startComponent("athena_flipper_interface");
@@ -34,6 +47,28 @@ TEST_F(LoggingTest, AFailingBusIsReportedOncePerSecond)
   // One line for the failed read. The sync write carries no status, so it does not fail.
   EXPECT_EQ(capture.count(), 1u) << "a failing bus logged at the control rate, or not at all";
   EXPECT_FALSE(capture.loggerOf("Sync read failed").empty()) << "the failed read was not reported";
+}
+
+TEST_F(LoggingTest, AStallWhileActiveIsReportedAsBusSilence)
+{
+  startComponent("athena_flipper_interface");
+  const ProblemCapture capture;
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  cycles(1);
+  EXPECT_FALSE(capture.loggerOf("The bus was silent for").empty())
+      << "a stall past the watchdog window went unreported";
+}
+
+TEST_F(LoggingTest, AReconnectIsNotReportedAsBusSilence)
+{
+  startComponent("athena_flipper_interface");
+  ASSERT_EQ(hardware_->on_deactivate(rclcpp_lifecycle::State()), hardware_interface::CallbackReturn::SUCCESS);
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  ASSERT_EQ(hardware_->on_activate(rclcpp_lifecycle::State()), hardware_interface::CallbackReturn::SUCCESS);
+  const ProblemCapture capture;
+  cycles(1);
+  EXPECT_TRUE(capture.loggerOf("The bus was silent for").empty())
+      << "the time without a watchdog armed was reported as a stall";
 }
 
 TEST_F(LoggingTest, ACommandWithoutARawValueIsReportedOnce)
