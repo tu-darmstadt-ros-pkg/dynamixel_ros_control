@@ -525,6 +525,8 @@ hardware_interface::CallbackReturn DynamixelHardwareInterface::on_activate(const
     }
     return CallbackReturn::ERROR;
   }
+  // A silence before the watchdog was armed, such as a reconnect after a power cut, tripped nothing
+  std::ignore = driver_.takeLongestSilenceMs();
   updateLeds(true);
   diagnostics_->startHealthTimer();
   DXL_LOG_INFO("[timing] on_activate took " << static_cast<int>(activate_timer.elapsedMs()) << " ms total ("
